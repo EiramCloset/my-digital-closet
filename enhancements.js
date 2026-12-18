@@ -1,5 +1,5 @@
 (() => {
-  function ensureState(){if(!state.savedOutfits)state.savedOutfits=[];if(!state.feedback)state.feedback={liked:[],disliked:[]};if(!state.preferences)state.preferences={occasion:'Everyday'};if(!state.preferences.recentLooks)state.preferences.recentLooks=[];if(!state.preferences.recentItems)state.preferences.recentItems=[];if(!state.preferences.itemHistory)state.preferences.itemHistory=[];if(!state.wornHistory)state.wornHistory=[];if(!state.inspirations)state.inspirations=[];if(!state.preferences.todayLookKey)state.preferences.todayLookKey='';}
+  function ensureState(){if(!state.savedOutfits)state.savedOutfits=[];if(!state.feedback)state.feedback={liked:[],disliked:[]};if(!state.preferences)state.preferences={occasion:'Everyday'};if(!state.preferences.recentLooks)state.preferences.recentLooks=[];if(!state.preferences.recentItems)state.preferences.recentItems=[];if(!state.preferences.itemHistory)state.preferences.itemHistory=[];if(!state.wornHistory)state.wornHistory=[];if(!state.inspirations)state.inspirations=[];if(!state.tripPacking)state.tripPacking={startDate:'',items:[],packed:[],weather:[]};if(!state.preferences.todayLookKey)state.preferences.todayLookKey='';}
   function keyForLook(look){return look.map(x=>x.id).sort().join('|')}
   function scoreLook(look){ensureState();const key=keyForLook(look);let s=0;if(state.feedback.liked.includes(key))s+=20;if(state.feedback.disliked.includes(key))s-=30;const likedItems=new Set(state.feedback.liked.flatMap(k=>k.split('|')));const dislikedItems=new Set(state.feedback.disliked.flatMap(k=>k.split('|')));look.forEach(x=>{if(likedItems.has(x.id))s+=2;if(dislikedItems.has(x.id))s-=1});return s;}
   function occasionBonus(item,occasion){const text=((item.notes||'')+' '+(item.category||'')+' '+(item.brand||'')).toLowerCase();if(occasion==='Work'&&/(blazer|shirt|trouser|smart|work|loafer)/.test(text))return 2;if(occasion==='Evening'&&/(dress|heel|silk|satin|evening|party)/.test(text))return 2;if(occasion==='Holiday'&&/(linen|sandal|summer|holiday|beach)/.test(text))return 2;if(occasion==='Weekend'&&/(jean|denim|sneaker|casual|knit)/.test(text))return 2;return 0;}
@@ -92,6 +92,75 @@
   function renderInspirationResult(entry){const box=document.getElementById('inspirationResults');if(!box)return;if(!entry){box.innerHTML='';return}const items=(entry.matchIds||[]).map(id=>state.closet.find(x=>x.id===id)).filter(Boolean);box.innerHTML='<div class="recommendation inspiration-result"><div class="inspiration-result-head"><strong>'+esc(entry.name||'Inspired look')+'</strong><span class="pill">'+items.length+' closet match'+(items.length===1?'':'es')+'</span></div>'+(entry.photo?'<img class="inspiration-result-image" src="'+entry.photo+'" alt="'+esc(entry.name||'Inspiration look')+'">':'')+'<p class="meta">Closest pieces from your closet</p><div class="outfit-strip">'+items.map(photoTile).join('')+'</div>'+(items.length?'<div class="outfit-actions inspiration-actions"><button class="secondary" id="saveInspirationOutfit">Save outfit</button></div>':'<div class="empty-state compact"><p>No matching categories found in your closet yet.</p></div>')+'</div>';const saveBtn=document.getElementById('saveInspirationOutfit');if(saveBtn)saveBtn.onclick=async()=>{const key=keyForLook(items);if(items.length&&!state.savedOutfits.some(o=>keyForLook(o.itemIds.map(id=>state.closet.find(x=>x.id===id)).filter(Boolean))===key)){state.savedOutfits.unshift({id:uid(),itemIds:items.map(x=>x.id),occasion:'Inspiration · '+(entry.name||'Look'),createdAt:new Date().toISOString()});await dbSet('state',state);renderSaved();renderPulse();saveBtn.textContent='✓ Saved'}}}
   function renderSavedInspirations(){const box=document.getElementById('savedInspirations'),empty=document.getElementById('inspirationEmpty');if(!box)return;ensureState();box.innerHTML=state.inspirations.map(entry=>{const items=(entry.matchIds||[]).map(id=>state.closet.find(x=>x.id===id)).filter(Boolean);return '<div class="inspiration-saved-card">'+(entry.photo?'<img src="'+entry.photo+'" alt="'+esc(entry.name||'Inspiration')+'">':'')+'<div class="inspiration-saved-body"><div class="outfit-card-head"><strong>'+esc(entry.name||'Inspiration look')+'</strong><button class="mini-action remove-inspiration" data-id="'+entry.id+'">Remove</button></div><p class="meta">'+(entry.categories||[]).map(esc).join(' · ')+'</p><div class="mini-strip">'+items.map(photoTile).join('')+'</div></div></div>'}).join('');if(empty)empty.style.display=state.inspirations.length?'none':'block';box.querySelectorAll('.remove-inspiration').forEach(btn=>btn.onclick=async()=>{state.inspirations=state.inspirations.filter(x=>x.id!==btn.dataset.id);await dbSet('state',state);renderSavedInspirations()})}
   function bindInspirationUI(){const input=document.getElementById('inspirationPhoto'),preview=document.getElementById('inspirationPreview'),picker=document.querySelector('.inspiration-photo-picker'),hint=document.getElementById('inspirationPhotoHint'),button=document.getElementById('recreateLook');if(!input||input.dataset.bound)return;input.dataset.bound='1';input.addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{inspirationPhotoData=await compressImage(file,1200,.76);preview.src=inspirationPhotoData;picker.classList.add('has-photo');if(hint)hint.textContent='Inspiration photo selected'}catch{alert('That inspiration photo could not be processed.')}});button.onclick=async()=>{ensureState();const categories=inspirationSelectedCategories(),groups=inspirationColourGroups();if(!inspirationPhotoData){alert('Add an inspiration photo first.');return}if(!categories.length){alert('Choose at least one piece type from the inspiration look.');return}const matches=inspirationMatches(categories,groups),entry={id:uid(),name:(document.getElementById('inspirationName')?.value||'').trim()||'Inspiration look',photo:inspirationPhotoData,categories,colours:(document.getElementById('inspirationColours')?.value||'').trim(),matchIds:matches.map(x=>x.id),createdAt:new Date().toISOString()};state.inspirations.unshift(entry);state.inspirations=state.inspirations.slice(0,30);await dbSet('state',state);renderInspirationResult(entry);renderSavedInspirations()};renderSavedInspirations()}
+  const tripPlaces=[
+    {name:'Palm Springs',days:7,lat:33.8303,lon:-116.5453},
+    {name:'San Clemente',days:8,lat:33.4270,lon:-117.6120}
+  ];
+  function tripDateISO(d){return d.toISOString().slice(0,10)}
+  function tripAddDays(date,n){const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+n);return tripDateISO(d)}
+  async function fetchTripWeather(startDate){
+    const today=tripDateISO(new Date()),lastAvailable=tripAddDays(today,15),tripEnd=tripAddDays(startDate,14);
+    if(startDate<today||tripEnd>lastAvailable)throw new Error('Exact 15-day forecast is not available for those dates yet.');
+    const chunks=[];
+    for(const place of tripPlaces){
+      const url='https://api.open-meteo.com/v1/forecast?latitude='+place.lat+'&longitude='+place.lon+'&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&temperature_unit=celsius&timezone=America%2FLos_Angeles&forecast_days=16';
+      const res=await fetch(url);if(!res.ok)throw new Error('Weather service unavailable');
+      const data=await res.json();
+      const startOffset=chunks.reduce((n,x)=>n+x.days,0);
+      const wanted=[];
+      for(let i=0;i<place.days;i++){const date=tripAddDays(startDate,startOffset+i),idx=data.daily.time.indexOf(date);if(idx<0)throw new Error('Forecast not available for '+date);wanted.push({place:place.name,date,max:data.daily.temperature_2m_max[idx],min:data.daily.temperature_2m_min[idx],rain:data.daily.precipitation_probability_max[idx]||0,code:data.daily.weather_code[idx]})}
+      chunks.push({name:place.name,days:place.days,rows:wanted});
+    }
+    return chunks.flatMap(x=>x.rows);
+  }
+  function tripWeatherSummary(rows){
+    if(!rows.length)return null;
+    const max=Math.max(...rows.map(x=>x.max)),min=Math.min(...rows.map(x=>x.min)),avgMax=Math.round(rows.reduce((n,x)=>n+x.max,0)/rows.length),rainy=rows.filter(x=>x.rain>=35).length;
+    return{max,min,avgMax,rainy,warm:avgMax>=23||max>=27,cool:min<=13,veryCool:min<=9,rainyTrip:rainy>=2};
+  }
+  function tripItemScore(item,summary){
+    const text=((item.name||'')+' '+(item.notes||'')+' '+(item.colour||'')+' '+(item.season||'')).toLowerCase();
+    let score=0;
+    if(item.photo)score+=1;
+    if(summary.warm&&/(summer|spring\/summer|linen|cotton|light|sandal|short)/.test(text))score+=4;
+    if(summary.cool&&/(all-season|autumn|winter|knit|cardigan|jacket|blazer|coat|long sleeve)/.test(text))score+=3;
+    if(summary.rainyTrip&&/(jacket|coat|waterproof|sneaker|trainer|closed)/.test(text))score+=2;
+    if((item.season||'')==='All-season')score+=2;
+    const hist=state.preferences?.itemHistory||[];score-=Math.min(2,hist.filter(id=>id===item.id).length*.12);
+    return score;
+  }
+  function tripPick(category,count,summary){
+    return state.closet.filter(x=>x.category===category).sort((a,b)=>tripItemScore(b,summary)-tripItemScore(a,summary)).slice(0,count);
+  }
+  function buildTripClosetList(summary){
+    const counts={Tops:summary.warm?8:7,Bottoms:5,Dresses:summary.warm?2:1,Knitwear:summary.cool?3:2,Jackets:summary.cool||summary.rainyTrip?2:1,Shoes:3,Accessories:3};
+    return Object.entries(counts).flatMap(([cat,n])=>tripPick(cat,n,summary));
+  }
+  function renderTripWeather(rows){
+    const box=document.getElementById('packingWeather');if(!box)return;
+    if(!rows.length){box.innerHTML='';return}
+    const byPlace=tripPlaces.map(p=>({name:p.name,rows:rows.filter(x=>x.place===p.name)}));
+    box.innerHTML=byPlace.map(group=>{const hi=Math.round(Math.max(...group.rows.map(x=>x.max))),lo=Math.round(Math.min(...group.rows.map(x=>x.min))),rain=Math.max(...group.rows.map(x=>x.rain));return '<div class="trip-weather-card"><strong>'+group.name+'</strong><span>'+lo+'–'+hi+'°C</span><small>Rain chance up to '+Math.round(rain)+'%</small></div>'}).join('');
+  }
+  function renderPackingList(){
+    const box=document.getElementById('packingResults');if(!box)return;ensureState();
+    const ids=state.tripPacking.items||[],packed=new Set(state.tripPacking.packed||[]);
+    if(!ids.length){box.innerHTML='<div class="empty-state compact"><h3>No packing list yet</h3><p>Choose your departure date and build the list.</p></div>';return}
+    const items=ids.map(id=>state.closet.find(x=>x.id===id)).filter(Boolean);
+    const groups=['Tops','Bottoms','Dresses','Knitwear','Jackets','Shoes','Accessories'];
+    box.innerHTML='<div class="packing-summary"><strong>'+packed.size+' / '+items.length+' packed</strong><span>Tap an item when it is in your suitcase.</span></div>'+groups.map(cat=>{const catItems=items.filter(x=>x.category===cat);if(!catItems.length)return'';return '<div class="packing-group"><h3>'+cat+'</h3><div class="packing-grid">'+catItems.map(item=>'<button type="button" class="packing-item'+(packed.has(item.id)?' packed':'')+'" data-id="'+item.id+'">'+(item.photo?'<img src="'+item.photo+'" alt="'+esc(item.name)+'">':'<div class="visual-seed-placeholder">👕</div>')+'<span>'+esc(item.name)+'</span><small>'+(packed.has(item.id)?'✓ Packed':'Tap to pack')+'</small></button>').join('')+'</div></div>'}).join('');
+    box.querySelectorAll('.packing-item').forEach(btn=>btn.onclick=async()=>{const id=btn.dataset.id,p=new Set(state.tripPacking.packed||[]);if(p.has(id))p.delete(id);else p.add(id);state.tripPacking.packed=[...p];await dbSet('state',state);renderPackingList()});
+  }
+  function renderPackingSaved(){
+    ensureState();const date=document.getElementById('tripStartDate');if(date&&state.tripPacking.startDate)date.value=state.tripPacking.startDate;renderTripWeather(state.tripPacking.weather||[]);renderPackingList()
+  }
+  function bindPackingUI(){
+    const open=document.getElementById('openPacking'),dialog=document.getElementById('packingDialog'),close=document.getElementById('closePacking'),gen=document.getElementById('generatePacking'),date=document.getElementById('tripStartDate');
+    if(!open||open.dataset.bound)return;open.dataset.bound='1';
+    open.onclick=()=>{renderPackingSaved();dialog.showModal()};close.onclick=()=>dialog.close();
+    if(!date.value){date.value=state.tripPacking.startDate||tripDateISO(new Date())}
+    gen.onclick=async()=>{const start=date.value;if(!start)return;gen.disabled=true;gen.textContent='Checking forecast...';try{const weather=await fetchTripWeather(start),summary=tripWeatherSummary(weather),items=buildTripClosetList(summary);state.tripPacking={startDate:start,items:items.map(x=>x.id),packed:[],weather};await dbSet('state',state);renderTripWeather(weather);renderPackingList()}catch(err){alert(err.message||'Could not load the forecast. Please try again later.')}finally{gen.disabled=false;gen.textContent='Build packing list from forecast'}};
+  }
   function injectTodayUI(){const closet=document.getElementById('closetView');if(!closet||document.getElementById('todayOutfitCard'))return;const pulse=document.getElementById('closetPulse');const card=document.createElement('div');card.id='todayOutfitCard';card.className='section-card today-card';card.innerHTML='<div class="today-head"><div><span class="pill">Today</span><h2>What should I wear today?</h2></div><span id="todayWornCount" class="today-count"></span></div><div id="todayOutfitBody"><p class="meta">Building a suggestion from your wardrobe...</p></div>';pulse.insertAdjacentElement('afterend',card);renderTodayOutfit()}
   function wornItemCounts(){ensureState();const recent=state.wornHistory.slice(0,12),counts={};recent.forEach(entry=>(entry.itemIds||[]).forEach(id=>counts[id]=(counts[id]||0)+1));return counts}
   function todayCandidates(){ensureState();const seeds=state.closet.filter(x=>['Tops','Bottoms','Dresses','Knitwear','Jackets','Shoes'].includes(x.category));const worn=wornItemCounts(),occasion=state.preferences.occasion||'Everyday',unique=new Map();seeds.forEach(seed=>candidatePool(seed).forEach(look=>{const key=keyForLook(look);if(state.feedback.disliked.includes(key))return;if(!unique.has(key))unique.set(key,look)}));return[...unique.values()].map(look=>{const key=keyForLook(look),wearPenalty=look.reduce((n,item)=>n+(worn[item.id]||0)*4,0),liked=state.feedback.liked.includes(key)?10:0,saved=state.savedOutfits.some(o=>keyForLook(o.itemIds.map(id=>state.closet.find(x=>x.id===id)).filter(Boolean))===key)?4:0,score=liked+saved+pairwiseScore(look)+look.reduce((n,i)=>n+occasionBonus(i,occasion),0)-wearPenalty;return{look,key,score}}).sort((a,b)=>b.score-a.score)}
@@ -100,5 +169,5 @@
   function bindTodayUI(){injectTodayUI();renderTodayOutfit()}
   function surpriseMe(){if(!state.closet.length)return;const candidates=state.closet.filter(x=>['Tops','Bottoms','Dresses','Knitwear','Jackets','Shoes'].includes(x.category));const pool=candidates.length?candidates:state.closet;const seed=pool[Math.floor(Math.random()*pool.length)];switchView('outfits');outfitSeed.value=seed.id;renderOutfits(seed);const results=document.getElementById('outfitResults');if(results)results.insertAdjacentHTML('afterbegin','<div class="shuffle-note">✨ Surprise look starting with <strong>'+esc(seed.name)+'</strong>. Tap Surprise me again for a different starting piece.</div>')}
   function bindDynamicUI(){const b=document.getElementById('surpriseStyle');if(b&&!b.dataset.bound){b.dataset.bound='1';b.addEventListener('click',surpriseMe)}renderPulse();bindTodayUI()}
-  const originalRenderAll=window.renderAll;window.renderAll=function(){originalRenderAll();renderSaved();renderPulse();renderVisualSeedPicker();renderVisualWadaPicker();renderSavedInspirations();if(document.getElementById('todayOutfitCard'))renderTodayOutfit()};injectUI();injectThemeUI();ensureState();if(document.getElementById('outfitOccasion'))document.getElementById('outfitOccasion').value=state.preferences.occasion||'Everyday';renderSaved();renderVisualSeedPicker();renderVisualWadaPicker();bindInspirationUI();bindDynamicUI();applyTheme(localStorage.getItem('eiram-theme')||'light');
+  const originalRenderAll=window.renderAll;window.renderAll=function(){originalRenderAll();renderSaved();renderPulse();renderVisualSeedPicker();renderVisualWadaPicker();renderSavedInspirations();renderPackingSaved();if(document.getElementById('todayOutfitCard'))renderTodayOutfit()};injectUI();injectThemeUI();ensureState();if(document.getElementById('outfitOccasion'))document.getElementById('outfitOccasion').value=state.preferences.occasion||'Everyday';renderSaved();renderVisualSeedPicker();renderVisualWadaPicker();bindInspirationUI();bindPackingUI();bindDynamicUI();applyTheme(localStorage.getItem('eiram-theme')||'light');
 })();
